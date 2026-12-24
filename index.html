@@ -1,0 +1,1539 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MetaBox 樂園 · 探險狐 3D 互動空間</title>
+<style>
+  :root {
+    --plum: #804165;
+    --slate: #5f628c;
+    --rose: #c77da0;
+    --amber: #e97b2c;
+    --teal: #27a8a3;
+    --glass: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(255, 255, 255, 0.92);
+    --shadow: 0 10px 30px rgba(85, 65, 95, 0.12);
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    background: #eef4fb;
+    color: #36334a;
+  }
+  #glCanvas {
+    display: block; width: 100%; height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  #glCanvas.dragging { cursor: grabbing; }
+  #glCanvas.hover-fox { cursor: pointer; }
+  #glCanvas.fly-mode { cursor: crosshair; }
+
+  /* Top-left title & status */
+  .hud-top-left {
+    position: fixed; top: 20px; left: 22px; z-index: 10;
+    display: flex; flex-direction: column; gap: 8px;
+    pointer-events: none;
+  }
+  .brand-card {
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: 18px;
+    padding: 12px 18px;
+    pointer-events: auto;
+  }
+  .brand-sub {
+    font-size: 11px; letter-spacing: 0.12em; color: var(--slate); font-weight: 600;
+  }
+  .brand-title {
+    font-size: 22px; font-weight: 800; color: var(--plum); margin-top: 2px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .state-pill {
+    font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    background: rgba(128, 65, 101, 0.12); color: var(--plum);
+    transition: all 0.25s ease;
+  }
+  .state-pill.crouch { background: rgba(233, 123, 44, 0.18); color: #c45b12; }
+  .state-pill.float  { background: rgba(39, 168, 163, 0.18); color: #167a76; }
+  .state-pill.fly    { background: rgba(74, 125, 224, 0.18); color: #2b5cb8; }
+
+  /* Top-right controls */
+  .hud-top-right {
+    position: fixed; top: 20px; right: 22px; z-index: 10;
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+  }
+  .icon-btn {
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: 14px;
+    padding: 9px 14px;
+    font-size: 13px; font-weight: 600; color: var(--slate);
+    cursor: pointer; transition: all 0.2s ease;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: inherit;
+  }
+  .icon-btn:hover { transform: translateY(-1px); background: rgba(255,255,255,0.95); color: var(--plum); }
+  .icon-btn.active { background: var(--plum); color: #fff; border-color: var(--plum); }
+
+  /* Flight HUD panel (shown in fly mode) */
+  .flight-hud {
+    position: fixed; top: 104px; left: 22px; z-index: 10;
+    background: var(--glass);
+    backdrop-filter: blur(14px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: 16px;
+    padding: 12px 15px;
+    font-size: 12px; color: var(--slate);
+    width: 248px;
+    opacity: 0; transform: translateY(-8px); pointer-events: none;
+    transition: all 0.28s ease;
+  }
+  .flight-hud.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .flight-hud h4 { margin: 0 0 8px 0; font-size: 13px; color: #2b5cb8; display: flex; align-items: center; gap: 6px; }
+  .flight-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-bottom: 10px; }
+  .flight-metric { background: rgba(255,255,255,0.65); border-radius: 10px; padding: 6px 8px; }
+  .flight-metric span { display: block; font-size: 10px; opacity: 0.7; }
+  .flight-metric strong { font-size: 14px; color: var(--plum); font-variant-numeric: tabular-nums; }
+  .key-hints { line-height: 1.75; font-size: 11.5px; }
+  kbd {
+    display: inline-block; padding: 1px 6px; font-size: 11px; font-weight: 700;
+    background: #fff; border: 1px solid #d5d7e6; border-radius: 6px;
+    box-shadow: 0 1px 0 #c7cade; color: #434668; font-family: inherit;
+  }
+
+  /* Mouse-only flight pad (bottom right in fly mode) */
+  .fly-pad {
+    position: fixed; right: 24px; bottom: 96px; z-index: 10;
+    display: grid; grid-template-columns: repeat(3, 44px); gap: 6px;
+    background: var(--glass); backdrop-filter: blur(14px);
+    border: 1px solid var(--glass-border); box-shadow: var(--shadow);
+    padding: 10px; border-radius: 18px;
+    opacity: 0; transform: translateY(10px); pointer-events: none;
+    transition: all 0.25s ease;
+  }
+  .fly-pad.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .pad-btn {
+    width: 44px; height: 40px; border-radius: 11px; border: 1px solid rgba(95,98,140,0.18);
+    background: rgba(255,255,255,0.88); color: var(--slate); font-weight: 700; font-size: 13px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: all 0.12s ease; font-family: inherit;
+  }
+  .pad-btn:active, .pad-btn.pressed { background: var(--plum); color: #fff; transform: scale(0.94); }
+  .pad-spacer { width: 44px; height: 40px; }
+
+  /* Bottom interactive dock */
+  .hud-bottom {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 10;
+    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+    background: var(--glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    border-radius: 999px;
+    padding: 8px 12px;
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+  .dock-btn {
+    border: none; background: transparent; color: var(--slate);
+    font-family: inherit; font-size: 13px; font-weight: 700;
+    padding: 9px 15px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .dock-btn:hover { background: rgba(128, 65, 101, 0.10); color: var(--plum); }
+  .dock-btn.active { background: var(--plum); color: #fff; box-shadow: 0 4px 12px rgba(128, 65, 101, 0.28); }
+  .dock-btn.active-crouch { background: var(--amber); color: #fff; box-shadow: 0 4px 12px rgba(233, 123, 44, 0.30); }
+  .dock-btn.active-float  { background: var(--teal); color: #fff; box-shadow: 0 4px 12px rgba(39, 168, 163, 0.30); }
+  .dock-btn.active-fly    { background: #3b74de; color: #fff; box-shadow: 0 4px 12px rgba(59, 116, 222, 0.30); }
+  .dock-sep { width: 1px; height: 22px; background: rgba(95, 98, 140, 0.20); flex-shrink: 0; }
+
+  /* Floating feedback toast */
+  .toast {
+    position: fixed; top: 24px; left: 50%; transform: translateX(-50%) translateY(-16px);
+    z-index: 20; background: rgba(54, 51, 74, 0.86); color: #fff;
+    padding: 9px 20px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: all 0.26s ease;
+    backdrop-filter: blur(8px); box-shadow: 0 8px 24px rgba(0,0,0,0.16);
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Subtle gesture legend */
+  .hint-bar {
+    position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%); z-index: 9;
+    font-size: 12px; color: rgba(95, 98, 140, 0.85);
+    background: rgba(255, 255, 255, 0.62); backdrop-filter: blur(8px);
+    padding: 5px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.8);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  /* Loading overlay */
+  #loader {
+    position: fixed; inset: 0; z-index: 50;
+    background: linear-gradient(180deg, #f3f7fe 0%, #fff 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    transition: opacity 0.4s ease;
+  }
+  #loader.hidden { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 4px solid rgba(128, 65, 101, 0.16);
+    border-top-color: var(--plum);
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Drag-and-drop overlay */
+  #dropOverlay {
+    position: fixed; inset: 16px; z-index: 40;
+    border: 3px dashed var(--plum); border-radius: 28px;
+    background: rgba(255,255,255,0.82); backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 800; color: var(--plum);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+  }
+  #dropOverlay.show { opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+
+<div id="loader">
+  <div class="spinner"></div>
+  <div id="loadText" style="font-size:15px;font-weight:700;color:#804165;">正在載入探險狐 3D 模型…</div>
+</div>
+
+<div id="dropOverlay">放開滑鼠即可載入新的 .glb 模型 ✨</div>
+<div id="toast" class="toast"></div>
+
+<div class="hud-top-left">
+  <div class="brand-card">
+    <div class="brand-sub">METABOX 樂園 · 3D 互動視覺化</div>
+    <div class="brand-title">
+      <span id="modelName">探險狐</span>
+      <span id="statePill" class="state-pill">待機中</span>
+    </div>
+  </div>
+</div>
+
+<div class="hud-top-right">
+  <button id="btnBackdrop" class="icon-btn" title="切換背景場景">☁️ 樂園天空</button>
+  <button id="btnReset" class="icon-btn" title="重置鏡頭與狀態 (R)">🎯 重置視角</button>
+  <label class="icon-btn" title="載入其他本機 .glb 檔案">
+    📂 更換 GLB
+    <input id="fileInput" type="file" accept=".glb" style="display:none">
+  </label>
+</div>
+
+<div id="flightHud" class="flight-hud">
+  <h4>✈️ 自由飛翔導航</h4>
+  <div class="flight-grid">
+    <div class="flight-metric"><span>飛行高度</span><strong id="hudAlt">0.0 m</strong></div>
+    <div class="flight-metric"><span>距角色距離</span><strong id="hudDist">2.6 m</strong></div>
+  </div>
+  <div class="key-hints">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵：前後左右飛<br>
+    <kbd>Space</kbd>/<kbd>E</kbd> 上升 · <kbd>C</kbd>/<kbd>Q</kbd> 下降<br>
+    <kbd>Shift</kbd> 加速 · 滑鼠拖曳轉向<br>
+    點擊角色一樣可觸發蹲下／飄起！
+  </div>
+</div>
+
+<div id="flyPad" class="fly-pad" aria-label="滑鼠飛行控制鍵">
+  <button class="pad-btn" data-key="KeyQ" title="下降">⬇</button>
+  <button class="pad-btn" data-key="KeyW" title="往前飛">▲</button>
+  <button class="pad-btn" data-key="KeyE" title="上升">⬆</button>
+  <button class="pad-btn" data-key="KeyA" title="往左飛">◀</button>
+  <button class="pad-btn" data-key="KeyS" title="往後飛">▼</button>
+  <button class="pad-btn" data-key="KeyD" title="往右飛">▶</button>
+</div>
+
+<div id="hintBar" class="hint-bar">拖曳旋轉 · 滾輪縮放 · 點一下角色蹲下 · 點兩下角色飄起 · 按 WASD 或點「自由飛翔」在附近飛行</div>
+
+<div class="hud-bottom">
+  <button id="btnCrouch" class="dock-btn">👇 蹲下（單擊）</button>
+  <button id="btnFloat" class="dock-btn">✨ 飄起來（雙擊）</button>
+  <div class="dock-sep"></div>
+  <button id="btnFly" class="dock-btn">✈️ 自由飛翔</button>
+  <button id="btnAutoFly" class="dock-btn">🌀 環繞飛翔</button>
+</div>
+
+
+
+<script>
+(() => {
+  // ======================== Math Utilities ========================
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const v3Sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+  const v3Add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+  const v3Scale = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+  const v3Dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const v3Cross = (a, b) => [
+    a[1]*b[2] - a[2]*b[1],
+    a[2]*b[0] - a[0]*b[2],
+    a[0]*b[1] - a[1]*b[0]
+  ];
+  const v3Len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const v3Norm = (a) => { const l = v3Len(a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+
+  function mat4Perspective(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+
+  function mat4LookAt(eye, target, up) {
+    const z = v3Norm(v3Sub(eye, target));
+    const x = v3Norm(v3Cross(up, z));
+    const y = v3Cross(z, x);
+    return new Float32Array([
+      x[0], y[0], z[0], 0,
+      x[1], y[1], z[1], 0,
+      x[2], y[2], z[2], 0,
+      -v3Dot(x, eye), -v3Dot(y, eye), -v3Dot(z, eye), 1
+    ]);
+  }
+
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c*4 + r] =
+          a[0*4 + r] * b[c*4 + 0] +
+          a[1*4 + r] * b[c*4 + 1] +
+          a[2*4 + r] * b[c*4 + 2] +
+          a[3*4 + r] * b[c*4 + 3];
+      }
+    }
+    return o;
+  }
+
+  function mat4TranslateRotateScale(tx, ty, tz, yaw, pitch, roll, sx, sy, sz) {
+    const cy = Math.cos(yaw), sya = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    // R = Ry * Rx * Rz
+    const r00 = cy*cr + sya*sp*sr, r01 = -cy*sr + sya*sp*cr, r02 = sya*cp;
+    const r10 = cp*sr,             r11 = cp*cr,              r12 = -sp;
+    const r20 = -sya*cr + cy*sp*sr, r21 = sya*sr + cy*sp*cr, r22 = cy*cp;
+    return new Float32Array([
+      r00*sx, r10*sx, r20*sx, 0,
+      r01*sy, r11*sy, r21*sy, 0,
+      r02*sz, r12*sz, r22*sz, 0,
+      tx,     ty,     tz,     1
+    ]);
+  }
+
+  function mat4Invert(m) {
+    const out = new Float32Array(16);
+    const a00=m[0],a01=m[1],a02=m[2],a03=m[3],
+          a10=m[4],a11=m[5],a12=m[6],a13=m[7],
+          a20=m[8],a21=m[9],a22=m[10],a23=m[11],
+          a30=m[12],a31=m[13],a32=m[14],a33=m[15];
+    const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10,
+          b03=a01*a12-a02*a11, b04=a01*a13-a03*a11, b05=a02*a13-a03*a12,
+          b06=a20*a31-a21*a30, b07=a20*a32-a22*a30, b08=a20*a33-a23*a30,
+          b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+    let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+    if (!det) return null;
+    det = 1 / det;
+    out[0]=(a11*b11-a12*b10+a13*b09)*det; out[1]=(a02*b10-a01*b11-a03*b09)*det;
+    out[2]=(a31*b05-a32*b04+a33*b03)*det; out[3]=(a22*b04-a21*b05-a23*b03)*det;
+    out[4]=(a12*b08-a10*b11-a13*b07)*det; out[5]=(a00*b11-a02*b08+a03*b07)*det;
+    out[6]=(a32*b02-a30*b05-a33*b01)*det; out[7]=(a20*b05-a22*b02+a23*b01)*det;
+    out[8]=(a10*b10-a11*b08+a13*b06)*det; out[9]=(a01*b08-a00*b10-a03*b06)*det;
+    out[10]=(a30*b04-a31*b02+a33*b00)*det; out[11]=(a21*b02-a20*b04-a23*b00)*det;
+    out[12]=(a11*b07-a10*b09-a12*b06)*det; out[13]=(a00*b09-a01*b07+a02*b06)*det;
+    out[14]=(a31*b01-a30*b03-a32*b00)*det; out[15]=(a20*b03-a21*b01+a22*b00)*det;
+    return out;
+  }
+
+  // ======================== GLB Parsing ========================
+  function parseGLB(buf) {
+    const dv = new DataView(buf);
+    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+    if (magic !== 'glTF') throw new Error('無效的 GLB 檔案');
+    const chunk0Len = dv.getUint32(12, true);
+    const jsonText = new TextDecoder().decode(new Uint8Array(buf, 20, chunk0Len));
+    const gltf = JSON.parse(jsonText);
+    const binOffset = 20 + chunk0Len + 8;
+    const binBuf = buf.slice(binOffset);
+    return { gltf, binBuf };
+  }
+
+  function getAccessorData(gltf, binBuf, accIdx) {
+    const acc = gltf.accessors[accIdx];
+    const bv = gltf.bufferViews[acc.bufferView];
+    const byteOffset = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+    const comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[acc.type];
+    const count = acc.count * comps;
+    if (acc.componentType === 5126) return new Float32Array(binBuf, byteOffset, count);
+    if (acc.componentType === 5125) return new Uint32Array(binBuf, byteOffset, count);
+    if (acc.componentType === 5123) return new Uint16Array(binBuf, byteOffset, count);
+    throw new Error('不支援的幾何格式: ' + acc.componentType);
+  }
+
+  async function loadTextureBitmap(gltf, binBuf, texInfo) {
+    if (!texInfo) return null;
+    const imgDef = gltf.images[gltf.textures[texInfo.index].source];
+    const bv = gltf.bufferViews[imgDef.bufferView];
+    const bytes = new Uint8Array(binBuf, bv.byteOffset || 0, bv.byteLength);
+    const blob = new Blob([bytes], { type: imgDef.mimeType || 'image/jpeg' });
+    return await createImageBitmap(blob);
+  }
+
+  function base64ToArrayBuffer(b64) {
+    const bin = atob(b64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  // ======================== WebGL2 Setup ========================
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) { alert('您的瀏覽器不支援 WebGL2'); return; }
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  // ---- 1. Sky Dome Shader (Dreamy Pastel ThemePark / Clean Studio White) ----
+  const skyProg = createProgram(
+    `#version 300 es
+     out vec2 vNdc;
+     void main() {
+       vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+       vNdc = p;
+       gl_Position = vec4(p, 0.9999, 1.0);
+     }`,
+    `#version 300 es
+     precision highp float;
+     in vec2 vNdc;
+     uniform mat4 uInvViewProj;
+     uniform vec3 uCamPos;
+     uniform float uStudioMode;
+     uniform float uTime;
+     out vec4 outColor;
+
+     void main() {
+       vec4 worldFar = uInvViewProj * vec4(vNdc, 1.0, 1.0);
+       vec3 dir = normalize(worldFar.xyz / worldFar.w - uCamPos);
+       float y = dir.y;
+
+       // Studio white mode: bright cyclorama white with very subtle horizon gradient
+       vec3 studioCol = mix(vec3(0.96, 0.96, 0.98), vec3(1.0, 1.0, 1.0), smoothstep(-0.3, 0.4, y));
+
+       // Dreamy MetaBox park sky: warm ivory horizon -> airy sky blue -> pastel lavender zenith
+       vec3 groundCol = vec3(0.95, 0.93, 0.97);
+       vec3 horizCol  = vec3(0.99, 0.97, 0.95);
+       vec3 midSky    = vec3(0.84, 0.92, 0.99);
+       vec3 zenithCol = vec3(0.75, 0.84, 0.98);
+
+       vec3 sky = y < 0.0
+         ? mix(horizCol, groundCol, clamp(-y * 2.5, 0.0, 1.0))
+         : mix(horizCol, mix(midSky, zenithCol, smoothstep(0.15, 0.85, y)), smoothstep(0.0, 0.35, y));
+
+       // Soft sun glow
+       vec3 sunDir = normalize(vec3(0.45, 0.52, 0.72));
+       float sun = pow(max(dot(dir, sunDir), 0.0), 18.0);
+       sky += vec3(1.0, 0.95, 0.88) * sun * 0.25;
+
+       // Subtle drifting pastel cloud bands in sky
+       float c1 = sin(dir.x * 4.0 + uTime * 0.08) * cos(dir.z * 3.5 - uTime * 0.06);
+       float cloudMask = smoothstep(0.05, 0.30, y) * (1.0 - smoothstep(0.35, 0.75, y));
+       sky = mix(sky, vec3(1.0, 0.99, 1.0), clamp(c1 * 0.5 + 0.5, 0.0, 1.0) * cloudMask * 0.22);
+
+       outColor = vec4(mix(sky, studioCol, uStudioMode), 1.0);
+     }`
+  );
+
+  // ---- 2. Ground Stage + Dynamic Contact Shadow + Levitation Aura Ring ----
+  const stageProg = createProgram(
+    `#version 300 es
+     in vec3 aPos;
+     uniform mat4 uViewProj;
+     out vec3 vWorld;
+     void main() {
+       vWorld = aPos;
+       gl_Position = uViewProj * vec4(aPos, 1.0);
+     }`,
+    `#version 300 es
+     precision highp float;
+     in vec3 vWorld;
+     uniform float uShadowRadius;
+     uniform float uShadowAlpha;
+     uniform float uFloatAmt;
+     uniform float uTime;
+     uniform float uStudioMode;
+     out vec4 outColor;
+
+     void main() {
+       float r = length(vWorld.xz);
+       // Soft circular pastel stage disc (radius 2.2)
+       float discAlpha = 1.0 - smoothstep(1.95, 2.25, r);
+       if (discAlpha < 0.002) discard;
+
+       // Stage base color + delicate concentric rings so flying feels truly spatial
+       vec3 stageCol = mix(vec3(0.975, 0.968, 0.992), vec3(0.915, 0.922, 0.968), smoothstep(0.25, 2.05, r));
+       stageCol = mix(stageCol, vec3(1.0), uStudioMode * 0.90);
+
+       float rimEdge = smoothstep(0.035, 0.0, abs(r - 2.05)) * (1.0 - uStudioMode);
+       float ring1 = smoothstep(0.018, 0.0, abs(r - 0.85)) * (1.0 - uStudioMode * 0.88);
+       float ring2 = smoothstep(0.016, 0.0, abs(r - 1.55)) * (1.0 - uStudioMode * 0.88);
+       // Gentle polar tick marks for flight spatial reference
+       float ang = atan(vWorld.z, vWorld.x);
+       float ticks = smoothstep(0.92, 0.99, cos(ang * 12.0)) * smoothstep(1.47, 1.51, r) * (1.0 - smoothstep(1.59, 1.63, r)) * (1.0 - uStudioMode);
+       stageCol = mix(stageCol, vec3(0.75, 0.72, 0.86), clamp(ring1 * 0.45 + ring2 * 0.38 + ticks * 0.48 + rimEdge * 0.55, 0.0, 0.8));
+
+       // Dynamic elliptical ground shadow right under the fox
+       float sh = exp(-pow(r / max(uShadowRadius, 0.05), 2.0) * 2.2) * uShadowAlpha;
+       stageCol = mix(stageCol, vec3(0.56, 0.54, 0.64), sh);
+
+       // Magical glowing turquoise-gold levitation ring when floating!
+       if (uFloatAmt > 0.01) {
+         float pulse = 0.44 + 0.04 * sin(uTime * 3.5);
+         float auraRing = smoothstep(0.07, 0.0, abs(r - pulse)) * uFloatAmt;
+         float auraGlow = exp(-pow(r / 0.62, 2.0) * 1.8) * 0.45 * uFloatAmt;
+         vec3 auraCol = mix(vec3(0.22, 0.84, 0.88), vec3(1.0, 0.76, 0.36), 0.5 + 0.5 * sin(ang * 3.0 + uTime * 2.5));
+         stageCol = mix(stageCol, auraCol, clamp(auraRing * 0.85 + auraGlow, 0.0, 0.90));
+       }
+
+       // Studio mode fades stage edge seamlessly into white
+       float alpha = mix(discAlpha * 0.94, clamp(sh * 2.4 + uFloatAmt * 0.5, 0.0, 1.0), uStudioMode);
+       if (alpha < 0.002) discard;
+       outColor = vec4(stageCol, alpha);
+     }`
+  );
+
+  // ---- 3. Character PBR Shader with Elastic Crouch Deformation ----
+  const charProg = createProgram(
+    `#version 300 es
+     in vec3 aPos;
+     in vec3 aNorm;
+     in vec2 aUv;
+     uniform mat4 uViewProj;
+     uniform mat4 uModel;
+     uniform float uCrouch;     // 0 = standing, 1 = fully crouched (can overshoot slightly with spring!)
+     uniform float uSquash;     // extra impact squash/stretch (-0.2 .. +0.2)
+     uniform float uMinY;       // bottom of boots in local centered space (~ -0.495)
+     uniform float uHeight;     // model height (~ 0.993)
+     out vec3 vWorldPos;
+     out vec3 vWorldNorm;
+     out vec2 vUv;
+
+     void main() {
+       // Normalized vertical height h in [0, 1] from boots (0) to ear tips (1)
+       float h = clamp((aPos.y - uMinY) / max(uHeight, 0.001), 0.0, 1.0);
+       vec3 p = aPos;
+       vec3 n = aNorm;
+
+       // Cute Pixar-style crouch deformation:
+       // - Feet (h=0) stay planted on y = uMinY!
+       // - Lower half / legs (h < 0.45) compress strongly (crouching knees), upper body dips down & leans slightly forward!
+       // - Subtle volume-preserving horizontal widen around hips/torso.
+       float c = uCrouch;
+       float legCurve = pow(h, 0.72);
+       float compressY = mix(1.0, 0.64, clamp(c, -0.3, 1.3));
+       float newY = uMinY + (p.y - uMinY) * mix(compressY, 0.78, h * 0.45 * clamp(c, 0.0, 1.2));
+       // Add extra landing/tap squash
+       newY = uMinY + (newY - uMinY) * (1.0 - uSquash);
+
+       // Cute horizontal bulge strongest around tummy/legs (h ~ 0.32)
+       float bulgeMask = sin(h * 3.14159) * (1.25 - 0.45 * h);
+       float xzScale = 1.0 + (c * 0.16 + uSquash * 0.35) * bulgeMask;
+       p.x *= xzScale;
+       p.z *= xzScale;
+       // Cute slight forward lean when crouching (head nods slightly toward viewer!)
+       p.z += c * 0.065 * smoothstep(0.25, 0.95, h);
+       p.y = newY;
+
+       // Approximate normal adjustment for squash
+       n.y /= max(compressY * (1.0 - uSquash), 0.4);
+       n = normalize(n);
+
+       vec4 wp = uModel * vec4(p, 1.0);
+       vWorldPos = wp.xyz;
+       vWorldNorm = normalize(mat3(uModel) * n);
+       vUv = aUv;
+       gl_Position = uViewProj * wp;
+     }`,
+    `#version 300 es
+     precision highp float;
+     in vec3 vWorldPos;
+     in vec3 vWorldNorm;
+     in vec2 vUv;
+     uniform vec3 uCamPos;
+     uniform sampler2D uBaseColorTex;
+     uniform sampler2D uMRTex;
+     uniform float uMetallicFactor;
+     uniform float uRoughnessFactor;
+     uniform float uHasMRTex;
+     uniform float uHoverGlow;
+     uniform float uFloatAmt;
+     out vec4 outColor;
+
+     const float PI = 3.14159265359;
+     vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+     vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+     vec3 toneMapSoft(vec3 x) {
+       vec3 a = x * (2.51 * x + 0.03);
+       vec3 b = x * (2.43 * x + 0.59) + 0.14;
+       return clamp(a / b, 0.0, 1.0);
+     }
+     float D_GGX(float NdotH, float rough) {
+       float a = rough * rough; float a2 = a * a;
+       float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+       return a2 / max(PI * d * d, 1e-5);
+     }
+     float G_Smith(float NdotV, float NdotL, float rough) {
+       float r = rough + 1.0; float k = (r * r) / 8.0;
+       return (NdotV / (NdotV * (1.0 - k) + k)) * (NdotL / (NdotL * (1.0 - k) + k));
+     }
+     vec3 F_Schlick(float cosT, vec3 F0) {
+       return F0 + (1.0 - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+     }
+     vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 rad, vec3 alb, float met, float rough, vec3 F0) {
+       vec3 H = normalize(V + L);
+       float NdotL = max(dot(N, L), 0.0);
+       float NdotV = max(dot(N, V), 1e-4);
+       float NdotH = max(dot(N, H), 0.0);
+       float HdotV = max(dot(H, V), 0.0);
+       vec3 F = F_Schlick(HdotV, F0);
+       vec3 spec = (D_GGX(NdotH, rough) * G_Smith(NdotV, NdotL, rough) * F) / max(4.0 * NdotV * NdotL, 1e-4);
+       vec3 kD = (vec3(1.0) - F) * (1.0 - met);
+       return (kD * alb / PI + spec) * rad * NdotL;
+     }
+     vec3 studioEnv(vec3 R, float rough) {
+       float up = R.y * 0.5 + 0.5;
+       vec3 base = mix(vec3(0.84, 0.84, 0.90), vec3(1.04, 1.03, 1.02), smoothstep(0.15, 0.85, up));
+       float sb1 = pow(max(dot(R, normalize(vec3(0.35, 0.72, 0.60))), 0.0), mix(24.0, 3.0, rough));
+       float sb2 = pow(max(dot(R, normalize(vec3(-0.55, 0.45, 0.70))), 0.0), mix(16.0, 2.5, rough));
+       return base + vec3(0.42, 0.41, 0.39) * sb1 + vec3(0.24, 0.25, 0.27) * sb2;
+     }
+
+     void main() {
+       vec3 N = normalize(vWorldNorm);
+       vec3 V = normalize(uCamPos - vWorldPos);
+       vec3 albedo = srgbToLinear(texture(uBaseColorTex, vUv).rgb);
+       float metallic = uMetallicFactor;
+       float rough = uRoughnessFactor;
+       if (uHasMRTex > 0.5) {
+         vec4 mr = texture(uMRTex, vUv);
+         rough *= mr.g;
+         metallic *= mr.b;
+       }
+       rough = clamp(rough, 0.18, 0.95);
+       metallic = clamp(metallic, 0.0, 1.0);
+       vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+       vec3 Lo = vec3(0.0);
+       Lo += evalLight(N, V, normalize(vec3(0.42, 0.68, 0.80)), vec3(1.60, 1.48, 1.32), albedo, metallic, rough, F0);
+       Lo += evalLight(N, V, normalize(vec3(-0.62, 0.28, 0.72)), vec3(0.62, 0.63, 0.67), albedo, metallic, rough, F0);
+       Lo += evalLight(N, V, normalize(vec3(0.0, -0.88, 0.48)), vec3(0.32, 0.31, 0.32), albedo, metallic, rough, F0);
+       Lo += evalLight(N, V, normalize(vec3(-0.25, 0.72, -0.64)), vec3(0.48, 0.46, 0.45), albedo, metallic, rough, F0);
+
+       float hemi = N.y * 0.5 + 0.5;
+       vec3 ambDiff = mix(vec3(0.34, 0.32, 0.34), vec3(0.60, 0.58, 0.56), hemi) * albedo * (1.0 - metallic);
+       vec3 R = reflect(-V, N);
+       vec3 Fenv = F_Schlick(max(dot(N, V), 0.0), F0);
+       vec3 ambSpec = studioEnv(R, rough) * Fenv * (1.0 - rough * 0.55) * 0.62;
+
+       // Subtle magical Fresnel rim when hovering or levitating
+       float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+       vec3 hoverRim = vec3(1.0, 0.86, 0.65) * rim * uHoverGlow * 0.28;
+       vec3 floatRim = vec3(0.42, 0.92, 0.94) * rim * uFloatAmt * 0.35;
+
+       vec3 color = ambDiff + ambSpec + Lo + hoverRim + floatRim;
+       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+       color = mix(vec3(luma), color, 1.12);
+       color = toneMapSoft(color * 1.02);
+       color = linearToSrgb(color);
+       outColor = vec4(color, 1.0);
+     }`
+  );
+
+  // ---- 4. Ambient Floating Particles & Levitation Sparkles Shader ----
+  const particleProg = createProgram(
+    `#version 300 es
+     in vec3 aPos;
+     in vec3 aColor;
+     in float aSize;
+     in float aPhase;
+     uniform mat4 uViewProj;
+     uniform float uTime;
+     uniform float uFloatAmt;
+     uniform float uPixelRatio;
+     out vec3 vColor;
+     out float vAlpha;
+     void main() {
+       vec3 p = aPos;
+       // Sparkle particles near center swirl upward when levitating!
+       float isMagic = step(0.5, aPhase);
+       if (isMagic > 0.5) {
+         float ang = uTime * 1.6 + aPhase * 12.0;
+         float rad = 0.25 + 0.28 * fract(aPhase * 7.13);
+         float h = fract(aPhase * 3.7 + uTime * 0.38);
+         p = vec3(cos(ang) * rad, h * 1.05 - 0.05, sin(ang) * rad);
+         vAlpha = uFloatAmt * sin(h * 3.14159) * 0.95;
+       } else {
+         // Ambient floating park motes / clouds in the surrounding airspace for flight parallax!
+         p.y += sin(uTime * 0.65 + aPhase * 25.0) * 0.12;
+         p.x += cos(uTime * 0.42 + aPhase * 19.0) * 0.08;
+         vAlpha = 0.58;
+       }
+       vColor = aColor;
+       vec4 clip = uViewProj * vec4(p, 1.0);
+       gl_Position = clip;
+       gl_PointSize = clamp((aSize * uPixelRatio) / max(clip.w, 0.2), 2.0, 42.0);
+     }`,
+    `#version 300 es
+     precision highp float;
+     in vec3 vColor;
+     in float vAlpha;
+     out vec4 outColor;
+     void main() {
+       vec2 uv = gl_PointCoord * 2.0 - 1.0;
+       float d = dot(uv, uv);
+       if (d > 1.0) discard;
+       float soft = pow(1.0 - d, 2.2);
+       outColor = vec4(vColor, soft * vAlpha);
+     }`
+  );
+
+  // ======================== Scene Geometry ========================
+  // Stage quad at y = 0
+  const stageVao = gl.createVertexArray();
+  gl.bindVertexArray(stageVao);
+  const stageVerts = new Float32Array([
+    -2.5, 0, -2.5,  2.5, 0, -2.5,  2.5, 0, 2.5,
+    -2.5, 0, -2.5,  2.5, 0,  2.5, -2.5, 0, 2.5
+  ]);
+  const sb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, sb);
+  gl.bufferData(gl.ARRAY_BUFFER, stageVerts, gl.STATIC_DRAW);
+  const sLoc = gl.getAttribLocation(stageProg, 'aPos');
+  gl.enableVertexAttribArray(sLoc);
+  gl.vertexAttribPointer(sLoc, 3, gl.FLOAT, false, 0, 0);
+
+  // Ambient spatial particles + levitation sparkles (gives joyful parallax while flying!)
+  const P_COUNT = 220;
+  const pPos = new Float32Array(P_COUNT * 3);
+  const pCol = new Float32Array(P_COUNT * 3);
+  const pSize = new Float32Array(P_COUNT);
+  const pPhase = new Float32Array(P_COUNT);
+  const palette = [
+    [1.0, 0.85, 0.55], [0.55, 0.88, 0.95], [0.98, 0.72, 0.84], [1.0, 1.0, 1.0], [0.78, 0.76, 0.98]
+  ];
+  for (let i = 0; i < P_COUNT; i++) {
+    const isMagic = i < 65;
+    const col = palette[i % palette.length];
+    pCol[i*3] = col[0]; pCol[i*3+1] = col[1]; pCol[i*3+2] = col[2];
+    if (isMagic) {
+      pPos[i*3] = 0; pPos[i*3+1] = 0; pPos[i*3+2] = 0;
+      pSize[i] = 16 + (i % 5) * 4;
+      pPhase[i] = 0.55 + (i / 65) * 0.45;
+    } else {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = 1.4 + ((i * 17) % 100) / 100 * 6.5;
+      pPos[i*3]   = Math.cos(ang) * rad;
+      pPos[i*3+1] = 0.25 + ((i * 31) % 100) / 100 * 4.2;
+      pPos[i*3+2] = Math.sin(ang) * rad;
+      pSize[i] = 18 + (i % 7) * 6;
+      pPhase[i] = (i / P_COUNT) * 0.45;
+    }
+  }
+  const partVao = gl.createVertexArray();
+  gl.bindVertexArray(partVao);
+  function bindPart(name, arr, comps) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    const l = gl.getAttribLocation(particleProg, name);
+    gl.enableVertexAttribArray(l);
+    gl.vertexAttribPointer(l, comps, gl.FLOAT, false, 0, 0);
+  }
+  bindPart('aPos', pPos, 3);
+  bindPart('aColor', pCol, 3);
+  bindPart('aSize', pSize, 1);
+  bindPart('aPhase', pPhase, 1);
+
+  // ======================== Character Model Loader ========================
+  let charMesh = null;
+
+  async function loadGLBBuffer(buf, displayName) {
+    const { gltf, binBuf } = parseGLB(buf);
+    const prim = gltf.meshes[0].primitives[0];
+    const pos = getAccessorData(gltf, binBuf, prim.attributes.POSITION);
+    const norm = getAccessorData(gltf, binBuf, prim.attributes.NORMAL);
+    const uv = getAccessorData(gltf, binBuf, prim.attributes.TEXCOORD_0);
+    const idx = getAccessorData(gltf, binBuf, prim.indices);
+    const accPos = gltf.accessors[prim.attributes.POSITION];
+    const bMin = accPos.min, bMax = accPos.max;
+    const cx = (bMin[0] + bMax[0]) * 0.5;
+    const cz = (bMin[2] + bMax[2]) * 0.5;
+    const h = bMax[1] - bMin[1];
+    const scaleNorm = 1.0 / h;
+
+    // Normalize model so boots sit cleanly at y = 0 and height = 1.0!
+    const normPos = new Float32Array(pos.length);
+    for (let i = 0; i < pos.length; i += 3) {
+      normPos[i]   = (pos[i]   - cx) * scaleNorm;
+      normPos[i+1] = (pos[i+1] - bMin[1]) * scaleNorm;
+      normPos[i+2] = (pos[i+2] - cz) * scaleNorm;
+    }
+
+    const mat = gltf.materials[prim.material || 0];
+    const pbr = mat.pbrMetallicRoughness || {};
+    const baseImg = await loadTextureBitmap(gltf, binBuf, pbr.baseColorTexture);
+    const mrImg = await loadTextureBitmap(gltf, binBuf, pbr.metallicRoughnessTexture);
+
+    if (charMesh) {
+      gl.deleteVertexArray(charMesh.vao);
+      gl.deleteTexture(charMesh.baseTex);
+      if (charMesh.mrTex) gl.deleteTexture(charMesh.mrTex);
+    }
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const bindAttr = (name, data, comps) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      const l = gl.getAttribLocation(charProg, name);
+      gl.enableVertexAttribArray(l);
+      gl.vertexAttribPointer(l, comps, gl.FLOAT, false, 0, 0);
+    };
+    bindAttr('aPos', normPos, 3);
+    bindAttr('aNorm', norm, 3);
+    bindAttr('aUv', uv, 2);
+
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+    const makeTex = (unit, img) => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+
+    const baseTex = makeTex(0, baseImg);
+    const mrTex = mrImg ? makeTex(1, mrImg) : null;
+
+    charMesh = {
+      vao,
+      indexCount: idx.length,
+      indexType: idx instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+      baseTex,
+      mrTex,
+      metallicFactor: pbr.metallicFactor !== undefined ? pbr.metallicFactor : 1.0,
+      roughnessFactor: pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 1.0,
+      radiusX: (bMax[0] - bMin[0]) * 0.5 * scaleNorm,
+      radiusZ: (bMax[2] - bMin[2]) * 0.5 * scaleNorm,
+    };
+
+    if (displayName) document.getElementById('modelName').textContent = displayName;
+    document.getElementById('loader').classList.add('hidden');
+  }
+
+  // ======================== Interactive State ========================
+  const state = {
+    // Character animation state
+    isCrouching: false,
+    isFloating: false,
+    crouchVal: 0, crouchVel: 0,
+    floatVal: 0,  floatVel: 0,
+    squashVal: 0, squashVel: 0,
+    charYaw: 0,   charYawVel: 0,
+    hoverGlow: 0,
+
+    // Camera modes: 'orbit' | 'fly' | 'autofly'
+    camMode: 'orbit',
+    studioMode: 0, studioTarget: 0,
+
+    // Orbit camera
+    orbitYaw: 0.0, orbitYawTarget: 0.0,
+    orbitPitch: 0.14, orbitPitchTarget: 0.14,
+    orbitDist: 2.45, orbitDistTarget: 2.45,
+    orbitTarget: [0, 0.50, 0],
+
+    // Free-fly camera
+    flyPos: [0, 0.95, 2.45],
+    flyVel: [0, 0, 0],
+    flyYaw: Math.PI,    // facing -Z toward fox at origin
+    flyPitch: -0.18,
+    flyRoll: 0,
+
+    // Auto scenic fly-around
+    autoFlyTime: 0,
+
+    // Cached matrices for accurate raycast hit-testing
+    camPos: [0, 0.85, 2.45],
+    viewProj: new Float32Array(16),
+    invViewProj: new Float32Array(16),
+    foxCenterY: 0.50,
+    isHoveringFox: false,
+  };
+
+  // UI elements
+  const statePill = document.getElementById('statePill');
+  const btnCrouch = document.getElementById('btnCrouch');
+  const btnFloat = document.getElementById('btnFloat');
+  const btnFly = document.getElementById('btnFly');
+  const btnAutoFly = document.getElementById('btnAutoFly');
+  const btnBackdrop = document.getElementById('btnBackdrop');
+  const btnReset = document.getElementById('btnReset');
+  const flightHud = document.getElementById('flightHud');
+  const flyPad = document.getElementById('flyPad');
+  const hintBar = document.getElementById('hintBar');
+  const hudAlt = document.getElementById('hudAlt');
+  const hudDist = document.getElementById('hudDist');
+  const toastEl = document.getElementById('toast');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  function syncUI() {
+    btnCrouch.className = 'dock-btn' + (state.isCrouching ? ' active-crouch' : '');
+    btnFloat.className  = 'dock-btn' + (state.isFloating  ? ' active-float'  : '');
+    btnFly.className    = 'dock-btn' + (state.camMode === 'fly' ? ' active-fly' : '');
+    btnAutoFly.className= 'dock-btn' + (state.camMode === 'autofly' ? ' active' : '');
+
+    if (state.camMode === 'fly') {
+      statePill.textContent = '自由飛翔中'; statePill.className = 'state-pill fly';
+      flightHud.classList.add('visible');
+      flyPad.classList.add('visible');
+      canvas.classList.add('fly-mode');
+      hintBar.textContent = '飛翔模式：WASD 飛行 · Space/E 上升 · C/Q 下降 · 拖曳轉向 · 仍可直接點擊角色互動';
+    } else if (state.camMode === 'autofly') {
+      statePill.textContent = '環繞飛翔中'; statePill.className = 'state-pill fly';
+      flightHud.classList.remove('visible');
+      flyPad.classList.remove('visible');
+      canvas.classList.remove('fly-mode');
+      hintBar.textContent = '正在探險狐附近環繞飛翔 ✨ · 隨時可點一下讓牠蹲下或點兩下飄起來';
+    } else {
+      flightHud.classList.remove('visible');
+      flyPad.classList.remove('visible');
+      canvas.classList.remove('fly-mode');
+      hintBar.textContent = '拖曳旋轉 · 滾輪縮放 · 點一下角色蹲下 · 點兩下角色飄起 · 按 WASD 或點「自由飛翔」在附近飛行';
+      if (state.isFloating) {
+        statePill.textContent = '漂浮中 ✨'; statePill.className = 'state-pill float';
+      } else if (state.isCrouching) {
+        statePill.textContent = '蹲下中'; statePill.className = 'state-pill crouch';
+      } else {
+        statePill.textContent = '待機中'; statePill.className = 'state-pill';
+      }
+    }
+  }
+
+  // ---- Character Actions ----
+  function triggerCrouch(forceVal) {
+    const next = forceVal !== undefined ? forceVal : !state.isCrouching;
+    if (next && state.isFloating) {
+      // Gently land first, then crouch!
+      state.isFloating = false;
+    }
+    state.isCrouching = next;
+    state.crouchVel += next ? 5.2 : -4.5;
+    state.squashVel += next ? 2.4 : -2.0;
+    showToast(next ? '👇 探險狐蹲下來囉！再點一下站起來' : '🦊 探險狐站起來囉！');
+    syncUI();
+  }
+
+  function triggerFloat(forceVal) {
+    const next = forceVal !== undefined ? forceVal : !state.isFloating;
+    if (next) {
+      state.isCrouching = false;
+      state.floatVel += 3.8;
+      state.squashVel -= 2.2; // playful upward launch stretch
+      state.charYawVel += 2.6; // happy gentle spin on takeoff!
+      showToast('✨ 探險狐飄起來啦！再點兩下降落');
+    } else {
+      state.floatVel -= 2.2;
+      showToast('🌿 輕輕降落回舞台囉');
+    }
+    state.isFloating = next;
+    syncUI();
+  }
+
+  function enterFlyMode() {
+    if (state.camMode === 'fly') {
+      // Return to orbit mode preserving current viewpoint relative to fox!
+      const rel = v3Sub(state.camPos, state.orbitTarget);
+      const dist = clamp(v3Len(rel), 1.2, 6.5);
+      state.orbitDist = state.orbitDistTarget = dist;
+      state.orbitYaw = state.orbitYawTarget = Math.atan2(rel[0], rel[2]);
+      state.orbitPitch = state.orbitPitchTarget = clamp(Math.asin(clamp(rel[1] / dist, -0.95, 0.95)), -0.35, 1.25);
+      state.camMode = 'orbit';
+      showToast('🔄 已切回旋轉觀察模式');
+    } else {
+      // Seamless handoff from current camera position into free-fly!
+      state.flyPos = [...state.camPos];
+      state.flyVel = [0, 0, 0];
+      const lookDir = v3Norm(v3Sub(state.orbitTarget, state.camPos));
+      state.flyYaw = Math.atan2(lookDir[0], lookDir[2]);
+      state.flyPitch = clamp(Math.asin(clamp(lookDir[1], -0.95, 0.95)), -1.2, 1.2);
+      state.flyRoll = 0;
+      state.camMode = 'fly';
+      showToast('✈️ 進入自由飛翔模式！用 WASD / 滑鼠在附近翱翔');
+    }
+    syncUI();
+  }
+
+  function toggleAutoFly() {
+    if (state.camMode === 'autofly') {
+      state.camMode = 'orbit';
+      showToast('🔄 已停止環繞飛翔');
+    } else {
+      state.camMode = 'autofly';
+      state.autoFlyTime = 0;
+      showToast('🌀 啟動環繞飛翔巡航！');
+    }
+    syncUI();
+  }
+
+  function resetAll() {
+    state.isCrouching = false;
+    state.isFloating = false;
+    state.camMode = 'orbit';
+    state.orbitYawTarget = 0;
+    state.orbitPitchTarget = 0.14;
+    state.orbitDistTarget = 2.45;
+    state.orbitTarget = [0, 0.50, 0];
+    state.charYaw = 0; state.charYawVel = 0;
+    showToast('🎯 已重置視角與角色狀態');
+    syncUI();
+  }
+
+  // Expose helper for automated testing & scripting
+  window.__FOX_API = {
+    crouch: () => triggerCrouch(true),
+    stand: () => triggerCrouch(false),
+    float: () => triggerFloat(true),
+    land: () => triggerFloat(false),
+    fly: () => { if (state.camMode !== 'fly') enterFlyMode(); },
+    autoFly: () => { if (state.camMode !== 'autofly') toggleAutoFly(); },
+    orbit: () => { state.camMode = 'orbit'; syncUI(); },
+    setFlyPose: (pos, yaw, pitch, roll = 0) => {
+      state.camMode = 'fly';
+      state.flyPos = [...pos]; state.flyYaw = yaw; state.flyPitch = pitch; state.flyRoll = roll;
+      syncUI();
+    },
+    getState: () => ({
+      isCrouching: state.isCrouching,
+      isFloating: state.isFloating,
+      camMode: state.camMode,
+      crouchVal: state.crouchVal,
+      floatVal: state.floatVal,
+      camPos: state.camPos
+    })
+  };
+
+  // ======================== Raycast Hit-Test Against Fox ========================
+  function hitTestFox(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const inv = state.invViewProj;
+    if (!inv) return false;
+
+    function unproj(z) {
+      const x = inv[0]*ndcX + inv[4]*ndcY + inv[8]*z  + inv[12];
+      const y = inv[1]*ndcX + inv[5]*ndcY + inv[9]*z  + inv[13];
+      const w = inv[3]*ndcX + inv[7]*ndcY + inv[11]*z + inv[15];
+      const zz = inv[2]*ndcX + inv[6]*ndcY + inv[10]*z + inv[14];
+      return [x/w, y/w, zz/w];
+    }
+    const p0 = unproj(-1);
+    const p1 = unproj(1);
+    const ro = p0;
+    const rd = v3Norm(v3Sub(p1, p0));
+
+    // Bounding ellipsoid around fox torso + head (accounts for float altitude & crouch height!)
+    const cy = state.foxCenterY;
+    const ry = lerp(0.52, 0.38, clamp(state.crouchVal, 0, 1));
+    const rx = 0.36;
+    const rz = 0.34;
+    const oc = [ro[0]/rx, (ro[1]-cy)/ry, ro[2]/rz];
+    const d  = [rd[0]/rx, rd[1]/ry, rd[2]/rz];
+    const a = v3Dot(d, d);
+    const b = v3Dot(oc, d);
+    const c = v3Dot(oc, oc) - 1.0;
+    const disc = b*b - a*c;
+    return disc >= 0 && (-b + Math.sqrt(disc)) > 0;
+  }
+
+  // ======================== Pointer & Keyboard Input ========================
+  let isDown = false, downX = 0, downY = 0, lastX = 0, lastY = 0, movedDist = 0, downBtn = 0;
+  let singleClickTimer = null;
+  let lastClickTime = 0;
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('pointerdown', (e) => {
+    isDown = true;
+    downX = lastX = e.clientX;
+    downY = lastY = e.clientY;
+    movedDist = 0;
+    downBtn = e.button;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isDown) {
+      const hit = hitTestFox(e.clientX, e.clientY);
+      state.isHoveringFox = hit;
+      canvas.classList.toggle('hover-fox', hit && state.camMode !== 'fly');
+      return;
+    }
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    movedDist += Math.hypot(dx, dy);
+
+    if (state.camMode === 'fly') {
+      // Free-fly look steering + banking roll feel
+      state.flyYaw -= dx * 0.0042;
+      state.flyPitch = clamp(state.flyPitch - dy * 0.0038, -1.25, 1.25);
+      state.flyRoll = clamp(state.flyRoll - dx * 0.0035, -0.28, 0.28);
+    } else {
+      if (state.camMode === 'autofly' && movedDist > 8) {
+        state.camMode = 'orbit';
+        syncUI();
+      }
+      if (downBtn === 2 || e.shiftKey) {
+        // Right-drag pan
+        const right = [Math.cos(state.orbitYaw), 0, -Math.sin(state.orbitYaw)];
+        const panSpeed = state.orbitDist * 0.0014;
+        state.orbitTarget[0] = clamp(state.orbitTarget[0] - right[0] * dx * panSpeed, -1.5, 1.5);
+        state.orbitTarget[2] = clamp(state.orbitTarget[2] - right[2] * dx * panSpeed, -1.5, 1.5);
+        state.orbitTarget[1] = clamp(state.orbitTarget[1] + dy * panSpeed, 0.15, 2.0);
+      } else {
+        // Left-drag smooth orbit rotation
+        state.orbitYawTarget -= dx * 0.0068;
+        state.orbitPitchTarget = clamp(state.orbitPitchTarget + dy * 0.0055, -0.22, 1.32);
+      }
+    }
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (!isDown) return;
+    isDown = false;
+    canvas.classList.remove('dragging');
+    try { canvas.releasePointerCapture(e.pointerId); } catch {}
+
+    // Distinguish crisp click vs drag
+    if (movedDist < 6 && downBtn === 0) {
+      if (hitTestFox(e.clientX, e.clientY)) {
+        const now = performance.now();
+        if (now - lastClickTime < 280) {
+          // DOUBLE CLICK -> Float / Levitate!
+          clearTimeout(singleClickTimer);
+          singleClickTimer = null;
+          lastClickTime = 0;
+          triggerFloat();
+        } else {
+          // Wait briefly to see if double click follows
+          lastClickTime = now;
+          singleClickTimer = setTimeout(() => {
+            singleClickTimer = null;
+            triggerCrouch();
+          }, 240);
+        }
+      }
+    }
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (state.camMode === 'fly') {
+      // Scroll moves forward/backward gently along flight heading
+      const fwd = [
+        Math.sin(state.flyYaw) * Math.cos(state.flyPitch),
+        Math.sin(state.flyPitch),
+        Math.cos(state.flyYaw) * Math.cos(state.flyPitch)
+      ];
+      state.flyPos = v3Add(state.flyPos, v3Scale(fwd, -e.deltaY * 0.0018));
+    } else {
+      state.orbitDistTarget = clamp(state.orbitDistTarget * (1 + e.deltaY * 0.00085), 1.05, 6.2);
+    }
+  }, { passive: false });
+
+  // Keyboard flight controls
+  const keys = new Set();
+  const flyMoveKeys = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyE','KeyQ','Space','KeyC']);
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    keys.add(e.code);
+    if (e.code === 'KeyF') { enterFlyMode(); return; }
+    if (e.code === 'KeyR') { resetAll(); return; }
+    // Pressing WASD/Arrows anywhere automatically starts free-fly!
+    if (flyMoveKeys.has(e.code) && state.camMode !== 'fly') {
+      enterFlyMode();
+    }
+    if (e.code === 'Space') e.preventDefault();
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+  // Mouse-only fly pad buttons
+  document.querySelectorAll('.pad-btn').forEach(btn => {
+    const code = btn.dataset.key;
+    const press = (e) => { e.preventDefault(); keys.add(code); btn.classList.add('pressed'); };
+    const release = () => { keys.delete(code); btn.classList.remove('pressed'); };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointerleave', release);
+    btn.addEventListener('pointercancel', release);
+  });
+
+  // UI Buttons
+  btnCrouch.addEventListener('click', () => triggerCrouch());
+  btnFloat.addEventListener('click', () => triggerFloat());
+  btnFly.addEventListener('click', () => enterFlyMode());
+  btnAutoFly.addEventListener('click', () => toggleAutoFly());
+  btnReset.addEventListener('click', () => resetAll());
+  btnBackdrop.addEventListener('click', () => {
+    state.studioTarget = state.studioTarget > 0.5 ? 0 : 1;
+    btnBackdrop.textContent = state.studioTarget > 0.5 ? '⚪ 純白棚拍' : '☁️ 樂園天空';
+    showToast(state.studioTarget > 0.5 ? '已切換為純白棚拍背景' : '已切換為夢幻樂園天空');
+  });
+
+  // Load external GLB via file picker or drag-and-drop
+  async function handleFile(file) {
+    if (!file || !file.name.toLowerCase().endsWith('.glb')) {
+      showToast('請選擇 .glb 格式的 3D 模型檔');
+      return;
+    }
+    const buf = await file.arrayBuffer();
+    const cleanName = file.name.replace(/\.glb$/i, '').slice(0, 18);
+    await loadGLBBuffer(buf, cleanName);
+    showToast('✨ 已載入模型：' + cleanName);
+  }
+  document.getElementById('fileInput').addEventListener('change', (e) => {
+    if (e.target.files[0]) handleFile(e.target.files[0]);
+    e.target.value = '';
+  });
+  const dropOverlay = document.getElementById('dropOverlay');
+  window.addEventListener('dragover', (e) => { e.preventDefault(); dropOverlay.classList.add('show'); });
+  window.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) dropOverlay.classList.remove('show'); });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropOverlay.classList.remove('show');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+
+  // ======================== Main Animation Loop ========================
+  let lastTs = performance.now();
+  const startTs = lastTs;
+
+  function resizeIfNeeded() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr);
+    const h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    return dpr;
+  }
+
+  function stepSpring(val, vel, target, stiffness, damping, dt) {
+    const force = (target - val) * stiffness;
+    vel += force * dt;
+    vel *= Math.exp(-damping * dt);
+    val += vel * dt;
+    return [val, vel];
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min((now - lastTs) / 1000, 0.05);
+    lastTs = now;
+    const t = (now - startTs) / 1000;
+    const dpr = resizeIfNeeded();
+
+    // 1. Update Character Physics (Crouch spring, Levitation spring, Squash bounce)
+    const prevFloat = state.floatVal;
+    [state.crouchVal, state.crouchVel] = stepSpring(state.crouchVal, state.crouchVel, state.isCrouching ? 1 : 0, 150, 13, dt);
+    [state.floatVal,  state.floatVel]  = stepSpring(state.floatVal,  state.floatVel,  state.isFloating  ? 1 : 0, 52,  9.5, dt);
+    [state.squashVal, state.squashVel] = stepSpring(state.squashVal, state.squashVel, 0, 180, 12, dt);
+
+    // Trigger cute soft landing squash when descending back onto stage
+    if (!state.isFloating && prevFloat > 0.08 && state.floatVal <= 0.08) {
+      state.squashVel += 3.0;
+    }
+
+    // Happy spin momentum on float takeoff, gently settles back
+    state.charYaw += state.charYawVel * dt;
+    state.charYawVel *= Math.exp(-2.8 * dt);
+    if (!state.isFloating && Math.abs(state.charYawVel) < 0.15) {
+      // Smoothly ease character yaw back to nearest full turn (front)
+      const nearest = Math.round(state.charYaw / (Math.PI * 2)) * Math.PI * 2;
+      state.charYaw = lerp(state.charYaw, nearest, 1 - Math.exp(-3.5 * dt));
+    }
+
+    state.hoverGlow = lerp(state.hoverGlow, state.isHoveringFox ? 1 : 0, 1 - Math.exp(-10 * dt));
+    state.studioMode = lerp(state.studioMode, state.studioTarget, 1 - Math.exp(-6 * dt));
+
+    // Character vertical position & playful float bobbing
+    const floatBob = Math.sin(t * 2.6) * 0.065 * clamp(state.floatVal, 0, 1);
+    const charY = Math.max(0, state.floatVal * 0.56 + floatBob);
+    const floatTiltZ = Math.sin(t * 1.9) * 0.075 * clamp(state.floatVal, 0, 1);
+    const floatTiltX = Math.cos(t * 1.5) * 0.045 * clamp(state.floatVal, 0, 1);
+    state.foxCenterY = charY + lerp(0.50, 0.34, clamp(state.crouchVal, 0, 1));
+
+    // 2. Update Camera
+    let camPos, camTarget, camUp = [0, 1, 0];
+
+    if (state.camMode === 'orbit') {
+      const k = 1 - Math.exp(-11 * dt);
+      state.orbitYaw   = lerp(state.orbitYaw,   state.orbitYawTarget,   k);
+      state.orbitPitch = lerp(state.orbitPitch, state.orbitPitchTarget, k);
+      const effectiveDistTarget = state.orbitDistTarget + clamp(state.floatVal, 0, 1) * 0.32;
+      state.orbitDist  = lerp(state.orbitDist,  effectiveDistTarget,  k);
+      // Track only 30% of float height so stage & levitation altitude stay dramatically visible!
+      const desiredTargetY = 0.48 + charY * 0.30 - clamp(state.crouchVal, 0, 1) * 0.06;
+      state.orbitTarget[1] = lerp(state.orbitTarget[1], desiredTargetY, 1 - Math.exp(-5 * dt));
+
+      const cp = Math.cos(state.orbitPitch), sp = Math.sin(state.orbitPitch);
+      camPos = [
+        state.orbitTarget[0] + Math.sin(state.orbitYaw) * cp * state.orbitDist,
+        state.orbitTarget[1] + sp * state.orbitDist,
+        state.orbitTarget[2] + Math.cos(state.orbitYaw) * cp * state.orbitDist
+      ];
+      camTarget = [...state.orbitTarget];
+    } else if (state.camMode === 'autofly') {
+      state.autoFlyTime += dt;
+      const ft = state.autoFlyTime;
+      const rad = 2.05 + 0.55 * Math.sin(ft * 0.55);
+      const ang = ft * 0.62;
+      const h = 0.85 + 0.62 * Math.sin(ft * 0.85 + 0.4);
+      camPos = [Math.sin(ang) * rad, h, Math.cos(ang) * rad];
+      camTarget = [0, state.foxCenterY, 0];
+      // Gentle scenic flight banking roll!
+      const bank = Math.sin(ft * 0.62) * 0.10;
+      camUp = [Math.sin(bank), Math.cos(bank), 0];
+    } else {
+      // FREE-FLY MODE around the character!
+      const fwd = [
+        Math.sin(state.flyYaw) * Math.cos(state.flyPitch),
+        Math.sin(state.flyPitch),
+        Math.cos(state.flyYaw) * Math.cos(state.flyPitch)
+      ];
+      const right = v3Norm(v3Cross(fwd, [0, 1, 0]));
+      let accel = [0, 0, 0];
+      const boost = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 2.1 : 1.0;
+      const spd = 2.8 * boost;
+
+      if (keys.has('KeyW') || keys.has('ArrowUp'))    accel = v3Add(accel, fwd);
+      if (keys.has('KeyS') || keys.has('ArrowDown'))  accel = v3Sub(accel, fwd);
+      if (keys.has('KeyD') || keys.has('ArrowRight')) { accel = v3Add(accel, right); state.flyRoll = lerp(state.flyRoll, -0.14, 6*dt); }
+      if (keys.has('KeyA') || keys.has('ArrowLeft'))  { accel = v3Sub(accel, right); state.flyRoll = lerp(state.flyRoll,  0.14, 6*dt); }
+      if (keys.has('Space') || keys.has('KeyE'))      accel[1] += 1;
+      if (keys.has('KeyC')  || keys.has('KeyQ'))      accel[1] -= 1;
+
+      if (v3Len(accel) > 0.001) {
+        accel = v3Scale(v3Norm(accel), spd);
+        state.flyVel = v3Add(state.flyVel, v3Scale(accel, 4.5 * dt));
+      }
+      state.flyVel = v3Scale(state.flyVel, Math.exp(-4.5 * dt));
+      state.flyPos = v3Add(state.flyPos, v3Scale(state.flyVel, dt));
+
+      // Gentle flight envelope (stay above floor, don't clip inside fox, stay within scenic park radius)
+      state.flyPos[1] = clamp(state.flyPos[1], 0.18, 4.6);
+      const horizR = Math.hypot(state.flyPos[0], state.flyPos[2]);
+      if (horizR > 7.5) {
+        state.flyPos[0] *= 7.5 / horizR;
+        state.flyPos[2] *= 7.5 / horizR;
+      }
+      const toFox = v3Sub(state.flyPos, [0, state.foxCenterY, 0]);
+      const dFox = v3Len(toFox);
+      if (dFox < 0.85 && dFox > 0.001) {
+        state.flyPos = v3Add([0, state.foxCenterY, 0], v3Scale(toFox, 0.85 / dFox));
+      }
+
+      // Smoothly level roll back toward 0
+      state.flyRoll *= Math.exp(-5.0 * dt);
+      camPos = [...state.flyPos];
+      camTarget = v3Add(camPos, fwd);
+      camUp = v3Norm(v3Add([0, Math.cos(state.flyRoll), 0], v3Scale(right, Math.sin(state.flyRoll))));
+
+      hudAlt.textContent = (state.flyPos[1]).toFixed(1) + ' m';
+      hudDist.textContent = v3Len(v3Sub(state.flyPos, [0, state.foxCenterY, 0])).toFixed(1) + ' m';
+    }
+
+    state.camPos = camPos;
+    const aspect = canvas.width / Math.max(canvas.height, 1);
+    const proj = mat4Perspective(38 * Math.PI / 180, aspect, 0.05, 60.0);
+    const view = mat4LookAt(camPos, camTarget, camUp);
+    state.viewProj = mat4Mul(proj, view);
+    state.invViewProj = mat4Invert(state.viewProj);
+
+    // 3. Render Scene
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 3a. Sky dome (no depth write)
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.useProgram(skyProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(skyProg, 'uInvViewProj'), false, state.invViewProj);
+    gl.uniform3fv(gl.getUniformLocation(skyProg, 'uCamPos'), camPos);
+    gl.uniform1f(gl.getUniformLocation(skyProg, 'uStudioMode'), state.studioMode);
+    gl.uniform1f(gl.getUniformLocation(skyProg, 'uTime'), t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 3b. Stage + Dynamic Contact Shadow + Levitation Aura
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.useProgram(stageProg);
+    gl.bindVertexArray(stageVao);
+    gl.uniformMatrix4fv(gl.getUniformLocation(stageProg, 'uViewProj'), false, state.viewProj);
+    // Shadow widens slightly when crouching, shrinks & softens when floating up!
+    const shRad = lerp(0.36, 0.45, clamp(state.crouchVal, 0, 1)) * (1.0 - clamp(state.floatVal, 0, 1) * 0.28);
+    const shAlpha = lerp(0.46, 0.56, clamp(state.crouchVal, 0, 1)) * (1.0 - clamp(state.floatVal, 0, 1) * 0.62);
+    gl.uniform1f(gl.getUniformLocation(stageProg, 'uShadowRadius'), shRad);
+    gl.uniform1f(gl.getUniformLocation(stageProg, 'uShadowAlpha'), shAlpha);
+    gl.uniform1f(gl.getUniformLocation(stageProg, 'uFloatAmt'), clamp(state.floatVal, 0, 1));
+    gl.uniform1f(gl.getUniformLocation(stageProg, 'uTime'), t);
+    gl.uniform1f(gl.getUniformLocation(stageProg, 'uStudioMode'), state.studioMode);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.depthMask(true);
+
+    // 3c. Character GLB Mesh
+    if (charMesh) {
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      gl.useProgram(charProg);
+      gl.bindVertexArray(charMesh.vao);
+
+      const modelMat = mat4TranslateRotateScale(0, charY, 0, state.charYaw, floatTiltX, floatTiltZ, 1, 1, 1);
+      gl.uniformMatrix4fv(gl.getUniformLocation(charProg, 'uViewProj'), false, state.viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(charProg, 'uModel'), false, modelMat);
+      gl.uniform3fv(gl.getUniformLocation(charProg, 'uCamPos'), camPos);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uCrouch'), state.crouchVal);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uSquash'), state.squashVal);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uMinY'), 0.0);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uHeight'), 1.0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, charMesh.baseTex);
+      gl.uniform1i(gl.getUniformLocation(charProg, 'uBaseColorTex'), 0);
+      if (charMesh.mrTex) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, charMesh.mrTex);
+        gl.uniform1i(gl.getUniformLocation(charProg, 'uMRTex'), 1);
+      }
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uMetallicFactor'), charMesh.metallicFactor);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uRoughnessFactor'), charMesh.roughnessFactor);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uHasMRTex'), charMesh.mrTex ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uHoverGlow'), state.hoverGlow);
+      gl.uniform1f(gl.getUniformLocation(charProg, 'uFloatAmt'), clamp(state.floatVal, 0, 1));
+
+      gl.drawElements(gl.TRIANGLES, charMesh.indexCount, charMesh.indexType, 0);
+    }
+
+    // 3d. Floating Ambient Particles & Magic Levitation Sparkles
+    if (state.studioMode < 0.95 || state.floatVal > 0.02) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.useProgram(particleProg);
+      gl.bindVertexArray(partVao);
+      gl.uniformMatrix4fv(gl.getUniformLocation(particleProg, 'uViewProj'), false, state.viewProj);
+      gl.uniform1f(gl.getUniformLocation(particleProg, 'uTime'), t);
+      gl.uniform1f(gl.getUniformLocation(particleProg, 'uFloatAmt'), clamp(state.floatVal, 0, 1));
+      gl.uniform1f(gl.getUniformLocation(particleProg, 'uPixelRatio'), dpr);
+      gl.drawArrays(gl.POINTS, 0, P_COUNT);
+      gl.depthMask(true);
+    }
+  }
+
+  // ======================== Boot ========================
+  (async () => {
+    try {
+      const resp = await fetch('./fox.glb');
+      if (!resp.ok) throw new Error('無法讀取模型檔 (HTTP ' + resp.status + ')');
+      const total = Number(resp.headers.get('content-length') || 0);
+      let buf;
+      if (resp.body && total > 0) {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let received = 0;
+        const loadText = document.getElementById('loadText');
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          if (loadText) loadText.textContent = '正在載入探險狐 3D 模型… ' + Math.min(100, Math.round(received / total * 100)) + '%';
+        }
+        const merged = new Uint8Array(received);
+        let off = 0;
+        for (const c of chunks) { merged.set(c, off); off += c.length; }
+        buf = merged.buffer;
+      } else {
+        buf = await resp.arrayBuffer();
+      }
+      await loadGLBBuffer(buf, '探險狐');
+      syncUI();
+      requestAnimationFrame(frame);
+      window.__APP_READY = true;
+    } catch (e) {
+      document.getElementById('loader').innerHTML = '<div style="color:#b00020;font-weight:700;">載入失敗：' + e.message + '</div>';
+    }
+  })();
+})();
+</script>
+</body>
+</html>
